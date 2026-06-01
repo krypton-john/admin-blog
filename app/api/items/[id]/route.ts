@@ -18,7 +18,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid item id" }, { status: 400 });
   }
 
-  const deleted = deleteNewsItem(itemId);
+  const deleted = await deleteNewsItem(itemId);
   if (!deleted) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }

@@ -1,6 +1,4 @@
-import Database from "better-sqlite3";
-import path from "path";
-import fs from "fs";
+import { createClient, type Client, type Row } from "@libsql/client";
 
 export type NewsItem = {
   id: number;
@@ -10,16 +8,26 @@ export type NewsItem = {
   updated_at: string;
 };
 
-const dataDir = path.join(process.cwd(), "data");
-const dbPath = path.join(dataDir, "blog.db");
+let client: Client | null = null;
+let schemaReady = false;
 
-function getDb() {
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+function getClient(): Client {
+  if (!client) {
+    const url = process.env.TURSO_DATABASE_URL ?? "file:data/blog.db";
+    const authToken = process.env.TURSO_AUTH_TOKEN;
+
+    client = authToken
+      ? createClient({ url, authToken })
+      : createClient({ url });
   }
 
-  const db = new Database(dbPath);
-  db.exec(`
+  return client;
+}
+
+async function ensureSchema(db: Client) {
+  if (schemaReady) return;
+
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS news_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       title TEXT NOT NULL,
@@ -28,46 +36,60 @@ function getDb() {
       updated_at TEXT NOT NULL
     )
   `);
-  return db;
+
+  schemaReady = true;
 }
 
-export function getNewsItems(): NewsItem[] {
-  const db = getDb();
-  try {
-    return db
-      .prepare("SELECT * FROM news_items ORDER BY updated_at DESC")
-      .all() as NewsItem[];
-  } finally {
-    db.close();
-  }
+function rowToNewsItem(row: Row): NewsItem {
+  return {
+    id: Number(row.id),
+    title: row.title as string,
+    content: row.content as string,
+    created_at: row.created_at as string,
+    updated_at: row.updated_at as string,
+  };
 }
 
-export function createNewsItem(title: string, content: string): NewsItem {
-  const db = getDb();
+export async function getNewsItems(): Promise<NewsItem[]> {
+  const db = getClient();
+  await ensureSchema(db);
+
+  const result = await db.execute(
+    "SELECT * FROM news_items ORDER BY updated_at DESC"
+  );
+
+  return result.rows.map(rowToNewsItem);
+}
+
+export async function createNewsItem(
+  title: string,
+  content: string
+): Promise<NewsItem> {
+  const db = getClient();
+  await ensureSchema(db);
+
   const now = new Date().toISOString();
-  try {
-    const result = db
-      .prepare(
-        "INSERT INTO news_items (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)"
-      )
-      .run(title, content, now, now);
+  const insert = await db.execute({
+    sql: "INSERT INTO news_items (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
+    args: [title, content, now, now],
+  });
 
-    return db
-      .prepare("SELECT * FROM news_items WHERE id = ?")
-      .get(result.lastInsertRowid) as NewsItem;
-  } finally {
-    db.close();
-  }
+  const result = await db.execute({
+    sql: "SELECT * FROM news_items WHERE id = ?",
+    args: [Number(insert.lastInsertRowid)],
+  });
+
+  return rowToNewsItem(result.rows[0]);
 }
 
-export function deleteNewsItem(id: number): boolean {
-  const db = getDb();
-  try {
-    const result = db
-      .prepare("DELETE FROM news_items WHERE id = ?")
-      .run(id);
-    return result.changes > 0;
-  } finally {
-    db.close();
-  }
+export async function deleteNewsItem(id: number): Promise<boolean> {
+  const db = getClient();
+  await ensureSchema(db);
+
+  const result = await db.execute({
+    sql: "DELETE FROM news_items WHERE id = ?",
+    args: [id],
+  });
+
+  return result.rowsAffected > 0;
 }

@@ -3,7 +3,7 @@ import { auth } from "@/auth";
 import { createNewsItem, getNewsItems } from "@/lib/db";
 
 export async function GET() {
-  const items = getNewsItems();
+  const items = await getNewsItems();
   return NextResponse.json(items);
 }
 
@@ -24,6 +24,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const item = createNewsItem(title, content);
+  const item = await createNewsItem(title, content);
   return NextResponse.json(item, { status: 201 });
 }

@@ -3,8 +3,8 @@ import NewsList from "@/components/NewsList";
 
 export const dynamic = "force-dynamic";
 
-export default function Home() {
-  const items = getNewsItems();
+export default async function Home() {
+  const items = await getNewsItems();
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
