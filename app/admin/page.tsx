@@ -32,7 +32,7 @@ export default async function AdminPage({
     );
   }
 
-  const items = getNewsItems();
+  const items = await getNewsItems();
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
